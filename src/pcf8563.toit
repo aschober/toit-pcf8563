@@ -65,15 +65,10 @@ class Driver:
   
   /**
   Get the current time in UTC format.
+  A $Time object includes the date, so this is the same as $read-datetime.
   */
   read-time -> Time:
-    // Read the time registers in binary-coded-decimal format
-    timeBytes := this.device.read-reg REG-TIME-VL-SECONDS 3
-    seconds := bcd-to-byte (timeBytes[0] & 0x7F)
-    minutes := bcd-to-byte (timeBytes[1] & 0x7F)
-    hours := bcd-to-byte (timeBytes[2] & 0x3F)
-    time := Time.utc seconds minutes hours
-    return time
+    return read-datetime
 
   /**
   Get the current time and date in UTC format.
@@ -89,7 +84,7 @@ class Driver:
     days := bcd-to-byte (dateTimeBytes[3] & 0x3F)
     weekdays := bcd-to-byte (dateTimeBytes[4] & 0x07)
     months := bcd-to-byte (dateTimeBytes[5] & 0x1F)
-    century := ((dateTimeBytes[5] & 0x80) == 1) ? 1900 : 2000
+    century := ((dateTimeBytes[5] & 0x80) != 0) ? 1900 : 2000
     years := (bcd-to-byte (dateTimeBytes[6] & 0xFF)) + century
 
     datetime := Time.utc years months days hours minutes seconds
@@ -120,7 +115,7 @@ class Driver:
     timeinfo := date.utc
     bytes := #[
       byte-to-bcd timeinfo.day,
-      timeinfo.weekday,
+      weekday-to-register_ timeinfo.weekday,
       (byte-to-bcd timeinfo.month) + (timeinfo.year < 2000 ? 0x80 : 0),
       byte-to-bcd (timeinfo.year % 100)
     ]
@@ -137,7 +132,7 @@ class Driver:
       byte-to-bcd timeinfo.m,
       byte-to-bcd timeinfo.h,
       byte-to-bcd timeinfo.day,
-      timeinfo.weekday,
+      weekday-to-register_ timeinfo.weekday,
       (byte-to-bcd timeinfo.month) + (timeinfo.year < 2000 ? 0x80 : 0),
       byte-to-bcd (timeinfo.year % 100)
     ]
@@ -235,7 +230,7 @@ class Driver:
     if (timeinfo.day >= 0):
       bytes[2] = (byte-to-bcd timeinfo.day) & 0x3F      // Bits 5-0
     if (timeinfo.weekday >= 0):
-      bytes[3] = (byte-to-bcd timeinfo.weekday) & 0x07  // Bits 2-0
+      bytes[3] = weekday-to-register_ timeinfo.weekday  // Bits 2-0
 
     device.write-reg REG-ALARM-MINUTE bytes
 
@@ -326,6 +321,13 @@ class Driver:
     bitmask := BITMASK-CTRL-STS2-TIMER-FLAG 
         | BITMASK-CTRL-STS2-TIMER-INT-ENABLED
     device.write-reg REG-CONTROL-STATUS-2 #[(reg-value & ~bitmask)]
+
+  /**
+  Converts a weekday of Toit (1 to 7, where 7 is Sunday) to the one of the chip.
+  The chip counts from 0 to 6, and increments the value at midnight.
+  */
+  weekday-to-register_ weekday/int -> int:
+    return weekday % 7
 
   /**
   Helper function to convert between byte to binary-coded-decimal values.
